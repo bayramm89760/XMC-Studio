@@ -1,0 +1,374 @@
+package com.studio.xmc
+
+import com.studio.xmc.plugin.ChannelPlugin
+import com.studio.xmc.plugin.PluginCategory
+import com.studio.xmc.plugin.PluginInfo
+import kotlin.math.ceil
+import kotlin.math.floor
+
+class TrackManager {
+
+    private val colorPalette = listOf(
+        0xFFE5484D.toInt(), 0xFFE5C07B.toInt(),
+        0xFF3DD68C.toInt(), 0xFF4A9EFF.toInt(),
+        0xFFA26BFF.toInt(), 0xFFFF8C42.toInt(),
+        0xFF42D4E5.toInt(), 0xFFFF6BAA.toInt(),
+    )
+
+    data class ClipNote(var pitch: Int, var startStep: Float, var lengthSteps: Float)
+
+    data class Clip(
+        val id: Int,
+        val trackId: Int,
+        var startBar: Float,
+        var lengthBars: Float,
+        var name: String,
+        val notes: MutableList<ClipNote> = mutableListOf()
+    )
+
+    /** ⬅️ YENİ: Harici efekt slot tanımı */
+    data class ExternalEffect(
+        val slot: Int,
+        val packageName: String,
+        val pluginName: String
+    )
+
+    data class Track(
+        val id: Int,
+        val name: String,
+        val color: Int,
+        val plugins: MutableList<ChannelPlugin> = mutableListOf(),
+        var externalPluginPackage: String? = null,
+        var externalPluginName: String? = null,
+        // ⬅️ YENİ: 8 slotlu harici efekt listesi
+        val externalEffects: MutableList<ExternalEffect> = mutableListOf()
+    )
+
+    private val _tracks = mutableListOf<Track>()
+    private val _clips = mutableListOf<Clip>()
+    private var nextTrackId = 1
+    private var nextClipId = 1
+    private var nextPluginInstanceId = 1
+
+    private var _selectedTrackId: Int = -1
+
+    companion object {
+        const val MIN_TRACKS = 1
+        const val MAX_TRACKS = 16
+        const val MAX_EFFECT_SLOTS = 8   // ⬅️ YENİ
+    }
+
+    val tracks: List<Track> get() = _tracks.toList()
+    val clips: List<Clip> get() = _clips.toList()
+    val count: Int get() = _tracks.size
+    val selectedTrackId: Int get() = _selectedTrackId
+    val selectedTrack: Track? get() = _tracks.find { it.id == _selectedTrackId }
+
+    private val trackListeners = mutableListOf<() -> Unit>()
+    private val clipListeners = mutableListOf<() -> Unit>()
+    private val selectionListeners = mutableListOf<() -> Unit>()
+    private val pluginListeners = mutableListOf<() -> Unit>()
+
+    fun addTrackListener(l: () -> Unit) { trackListeners.add(l) }
+    fun addClipListener(l: () -> Unit) { clipListeners.add(l) }
+    fun addSelectionListener(l: () -> Unit) { selectionListeners.add(l) }
+    fun addPluginListener(l: () -> Unit) { pluginListeners.add(l) }
+
+    private fun notifyTracksChanged() { trackListeners.forEach { it() } }
+    fun notifyClipsChanged() { clipListeners.forEach { it() } }
+    private fun notifySelectionChanged() { selectionListeners.forEach { it() } }
+    private fun notifyPluginsChanged() { pluginListeners.forEach { it() } }
+
+    // ═══ Track ═══
+    fun canAdd(): Boolean = _tracks.size < MAX_TRACKS
+    fun canRemove(): Boolean = _tracks.size > MIN_TRACKS
+
+    fun addTrack(): Track? {
+        if (!canAdd()) return null
+        val color = colorPalette[_tracks.size % colorPalette.size]
+        val t = Track(nextTrackId++, "TR ${_tracks.size + 1}", color)
+        _tracks.add(t)
+        notifyTracksChanged()
+        return t
+    }
+
+    fun removeTrack(id: Int): Boolean {
+        if (!canRemove()) return false
+        val t = _tracks.find { it.id == id } ?: return false
+        _tracks.remove(t)
+        _clips.removeAll { it.trackId == id }
+        if (_selectedTrackId == id) {
+            _selectedTrackId = _tracks.firstOrNull()?.id ?: -1
+            notifySelectionChanged()
+        }
+        notifyTracksChanged()
+        notifyClipsChanged()
+        return true
+    }
+
+    fun getTrack(id: Int): Track? = _tracks.find { it.id == id }
+
+    fun selectTrack(id: Int) {
+        if (_selectedTrackId == id) return
+        _selectedTrackId = id
+        notifySelectionChanged()
+    }
+
+    // ═══ Plugin ═══
+    fun addPluginToTrack(trackId: Int, pluginInfo: PluginInfo): ChannelPlugin? {
+        val t = _tracks.find { it.id == trackId } ?: return null
+
+        if (pluginInfo.category == PluginCategory.INSTRUMENT) {
+            t.plugins.removeAll { it.pluginInfo.category == PluginCategory.INSTRUMENT }
+        }
+
+        val instance = ChannelPlugin(
+            instanceId = nextPluginInstanceId++,
+            pluginInfo = pluginInfo
+        )
+        t.plugins.add(instance)
+        notifyPluginsChanged()
+        return instance
+    }
+
+    fun removePluginFromTrack(trackId: Int, instanceId: Int): Boolean {
+        val t = _tracks.find { it.id == trackId } ?: return false
+        val removed = t.plugins.removeAll { it.instanceId == instanceId }
+        if (removed) notifyPluginsChanged()
+        return removed
+    }
+
+    fun getPlugins(trackId: Int): List<ChannelPlugin> =
+        _tracks.find { it.id == trackId }?.plugins?.toList() ?: emptyList()
+
+    fun getInstrumentPlugin(trackId: Int): ChannelPlugin? =
+        _tracks.find { it.id == trackId }?.plugins
+            ?.find { it.pluginInfo.category == PluginCategory.INSTRUMENT }
+
+    fun getEffectPlugins(trackId: Int): List<ChannelPlugin> =
+        _tracks.find { it.id == trackId }?.plugins
+            ?.filter { it.pluginInfo.category == PluginCategory.EFFECT }
+            ?: emptyList()
+
+    fun removeInstrumentFromTrack(trackId: Int): Boolean {
+        val t = _tracks.find { it.id == trackId } ?: return false
+        val removed = t.plugins.removeAll { it.pluginInfo.category == PluginCategory.INSTRUMENT }
+        if (removed) notifyPluginsChanged()
+        return removed
+    }
+
+    // ═══ HARİCİ ENSTRÜMAN PLUGIN ═══
+    fun setExternalPlugin(trackId: Int, packageName: String, pluginName: String) {
+        val t = _tracks.find { it.id == trackId } ?: return
+        t.externalPluginPackage = packageName
+        t.externalPluginName = pluginName
+        notifyPluginsChanged()
+    }
+
+    fun clearExternalPlugin(trackId: Int) {
+        val t = _tracks.find { it.id == trackId } ?: return
+        t.externalPluginPackage = null
+        t.externalPluginName = null
+        notifyPluginsChanged()
+    }
+
+    fun hasExternalPlugin(trackId: Int): Boolean {
+        return _tracks.find { it.id == trackId }?.externalPluginPackage != null
+    }
+
+    fun getExternalPluginName(trackId: Int): String? {
+        return _tracks.find { it.id == trackId }?.externalPluginName
+    }
+
+    fun getExternalPluginPackage(trackId: Int): String? {
+        return _tracks.find { it.id == trackId }?.externalPluginPackage
+    }
+
+    // ═══════════════════════════════════════════
+    //  ⬅️ YENİ: HARİCİ EFEKT SLOT YÖNETİMİ
+    // ═══════════════════════════════════════════
+
+    /**
+     * Efekt slotuna plugin ekler.
+     * Slot doluysa üzerine yazar.
+     */
+    fun addExternalEffect(
+        trackId: Int, slot: Int, packageName: String, pluginName: String
+    ): Boolean {
+        val t = _tracks.find { it.id == trackId } ?: return false
+        if (slot < 0 || slot >= MAX_EFFECT_SLOTS) return false
+
+        // Aynı slotta plugin varsa kaldır
+        t.externalEffects.removeAll { it.slot == slot }
+
+        t.externalEffects.add(ExternalEffect(slot, packageName, pluginName))
+        notifyPluginsChanged()
+        return true
+    }
+
+    /**
+     * Efekt slotunu boşaltır.
+     */
+    fun removeExternalEffect(trackId: Int, slot: Int): Boolean {
+        val t = _tracks.find { it.id == trackId } ?: return false
+        val removed = t.externalEffects.removeAll { it.slot == slot }
+        if (removed) notifyPluginsChanged()
+        return removed
+    }
+
+    /**
+     * Belirtilen kanalın tüm efekt slotlarını boşaltır.
+     */
+    fun clearAllExternalEffects(trackId: Int): Boolean {
+        val t = _tracks.find { it.id == trackId } ?: return false
+        val had = t.externalEffects.isNotEmpty()
+        t.externalEffects.clear()
+        if (had) notifyPluginsChanged()
+        return had
+    }
+
+    /**
+     * Kanalın tüm efekt slotlarını döner (slot 0..7 sıralı).
+     */
+    fun getExternalEffects(trackId: Int): List<ExternalEffect> {
+        return _tracks.find { it.id == trackId }
+            ?.externalEffects
+            ?.sortedBy { it.slot }
+            ?: emptyList()
+    }
+
+    /**
+     * Belirtilen slotta efekt var mı?
+     */
+    fun getExternalEffectAtSlot(trackId: Int, slot: Int): ExternalEffect? {
+        return _tracks.find { it.id == trackId }
+            ?.externalEffects
+            ?.find { it.slot == slot }
+    }
+
+    /**
+     * İlk boş slotu bulur. Dolduysa -1 döner.
+     */
+    fun findFreeEffectSlot(trackId: Int, maxSlots: Int = MAX_EFFECT_SLOTS): Int {
+        val t = _tracks.find { it.id == trackId } ?: return -1
+        val used = t.externalEffects.map { it.slot }.toSet()
+        for (i in 0 until maxSlots) {
+            if (i !in used) return i
+        }
+        return -1
+    }
+
+    // ═══ Clip ═══
+    fun addClip(trackId: Int, startBar: Float, lengthBars: Float = 4f): Clip? {
+        if (_clips.any {
+                it.trackId == trackId && kotlin.math.abs(it.startBar - startBar) < 0.01f
+            }) return null
+        val clipIndex = _clips.count { it.trackId == trackId } + 1
+        val c = Clip(nextClipId++, trackId, startBar, lengthBars, "Clip $clipIndex")
+        _clips.add(c)
+        notifyClipsChanged()
+        return c
+    }
+
+    fun removeClip(clipId: Int): Boolean {
+        val c = _clips.find { it.id == clipId } ?: return false
+        _clips.remove(c)
+        notifyClipsChanged()
+        return true
+    }
+
+    fun moveClip(clipId: Int, newTrackId: Int, newStartBar: Float): Boolean {
+        val c = _clips.find { it.id == clipId } ?: return false
+        val idx = _clips.indexOf(c)
+        _clips[idx] = c.copy(trackId = newTrackId, startBar = newStartBar)
+        notifyClipsChanged()
+        return true
+    }
+
+    fun resizeClip(clipId: Int, newStartBar: Float, newLengthBars: Float): Boolean {
+        val c = _clips.find { it.id == clipId } ?: return false
+        val idx = _clips.indexOf(c)
+        _clips[idx] = c.copy(startBar = newStartBar, lengthBars = newLengthBars)
+        notifyClipsChanged()
+        return true
+    }
+
+    fun getClip(id: Int): Clip? = _clips.find { it.id == id }
+    fun clipsForTrack(trackId: Int): List<Clip> = _clips.filter { it.trackId == trackId }
+
+    // ═══ Scheduler ═══
+    fun notesStartingAt(globalStep: Int): List<Pair<Int, Int>> {
+        val result = mutableListOf<Pair<Int, Int>>()
+        _clips.forEach { clip ->
+            val clipStartStep = floor(clip.startBar * 16f).toInt()
+            val clipEndStep = clipStartStep + ceil(clip.lengthBars * 16f).toInt()
+            if (globalStep in clipStartStep until clipEndStep) {
+                val localStep = globalStep - clipStartStep
+                val channelId = _tracks.indexOfFirst { it.id == clip.trackId }
+                if (channelId < 0) return@forEach
+                clip.notes.forEach { note ->
+                    val noteStart = floor(note.startStep).toInt()
+                    if (noteStart == localStep) result.add(channelId to note.pitch)
+                }
+            }
+        }
+        return result
+    }
+
+    fun notesEndingAt(globalStep: Int): List<Pair<Int, Int>> {
+        val result = mutableListOf<Pair<Int, Int>>()
+        _clips.forEach { clip ->
+            val clipStartStep = floor(clip.startBar * 16f).toInt()
+            val clipEndStep = clipStartStep + ceil(clip.lengthBars * 16f).toInt()
+            if (globalStep in clipStartStep until clipEndStep) {
+                val localStep = globalStep - clipStartStep
+                val channelId = _tracks.indexOfFirst { it.id == clip.trackId }
+                if (channelId < 0) return@forEach
+                clip.notes.forEach { note ->
+                    val lengthSteps = ceil(note.lengthSteps).toInt().coerceAtLeast(1)
+                    val noteEnd = floor(note.startStep).toInt() + lengthSteps
+                    if (noteEnd == localStep) result.add(channelId to note.pitch)
+                }
+            }
+        }
+        return result
+    }
+
+    // ═══ PROJE KAYDET / YÜKLE ═══
+    fun clearAll() {
+        _tracks.clear()
+        _clips.clear()
+        nextTrackId = 1
+        nextClipId = 1
+        nextPluginInstanceId = 1
+        _selectedTrackId = -1
+        notifyTracksChanged()
+        notifyClipsChanged()
+        notifySelectionChanged()
+        notifyPluginsChanged()
+    }
+
+    fun addTrackExplicit(id: Int, name: String, color: Int): Track? {
+        if (_tracks.any { it.id == id }) return null
+        val t = Track(id, name, color)
+        _tracks.add(t)
+        if (id >= nextTrackId) nextTrackId = id + 1
+        notifyTracksChanged()
+        return t
+    }
+
+    fun addClipExplicit(
+        id: Int, trackId: Int, startBar: Float, lengthBars: Float, name: String
+    ): Clip? {
+        if (_clips.any { it.id == id }) return null
+        val c = Clip(id, trackId, startBar, lengthBars, name)
+        _clips.add(c)
+        if (id >= nextClipId) nextClipId = id + 1
+        notifyClipsChanged()
+        return c
+    }
+
+    fun setNextPluginInstanceId(id: Int) {
+        if (id > nextPluginInstanceId) nextPluginInstanceId = id
+    }
+}

@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+.idea/
+.kotlin/
+local.properties
+**/build/
+**/.cxx/
+.externalNativeBuild/
+captures/
+.DS_Store
+*.log
+/*_build*.txt
+/*_out*.txt
+/*_lint*.txt
+/build_out.txt
+/kotlin_out.txt
+local.properties

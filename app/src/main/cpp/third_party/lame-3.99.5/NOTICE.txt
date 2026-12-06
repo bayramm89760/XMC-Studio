@@ -1,0 +1,10 @@
+LAME 3.99.5 MP3 encoder
+
+LAME is licensed under the GNU Lesser General Public License (LGPL).
+The source was obtained from the lame-3.99.5_libmp3lame directory in
+yhirano/SimpleLameLibForAndroid, commit
+42982491ea3f25f8ae5c7a74ca2652ce53a8f870:
+https://github.com/yhirano/SimpleLameLibForAndroid
+
+The upstream repository's README identifies the LAME source as LGPL-licensed.
+The source files retain their original copyright notices.

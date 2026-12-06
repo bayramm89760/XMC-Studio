@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -la \"C:\\\\Users\\\\bayra\\\\AndroidStudioProjects\\\\XMCStudio4\\\\app\\\\src\\\\main\\\\cpp\" && find . -maxdepth 2 -type f | head -50)",
+      "Bash(grep -n \"^[A-Za-z].*\\(\" jni_bridge.cpp | head -40; echo ---; grep -c \"\" audio_engine.cpp)",
+      "Bash(grep -n -i \"performanceMode\\\\|SharingMode\\\\|BufferSize\\\\|setFramesPerCallback\\\\|SampleRate\\\\|ChannelCount\\\\|AudioStreamBuilder\\\\|setCallback\\\\|setFormat\\\\|LowLatency\\\\|framesPerBurst\" audio_engine.cpp | head -40)",
+      "Bash(grep -n \"SR = \\\\|SR=\\\\|static.*SR\\\\|constexpr.*SR\\\\|#define SR\" audio_engine.cpp | head; echo ---; grep -n \"onAudioReady\\\\|DataCallbackResult\\\\|AudioStreamCallback\\\\|setAudioApi\\\\|setInputPreset\\\\|setUsage\\\\|setContentType\" audio_engine.cpp | head -20)",
+      "Bash(grep -n \"AAP_EFFECT_BLOCK_FRAMES\\\\|BUF = \\\\|BUF=\\\\|MAX_CHANNELS = \\\\|VOICE_GAIN\" audio_engine.cpp | head -10; echo ---; grep -n \"getXRunCount\\\\|LatencyTuner\\\\|getFramesPerBurst\" audio_engine.cpp)"
+    ]
+  }
+}

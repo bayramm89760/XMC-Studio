@@ -68,10 +68,11 @@ never commit signing keys or passwords to the repository.
 ## Releases and distribution
 
 The [GitHub Releases](https://github.com/bayramm89760/XMC-Studio/releases)
-page provides the project’s published source releases. The first release is
-source-only; a signed installable APK is not attached yet. F-Droid distribution
-requires a separate metadata contribution and review, and XMC Studio is not
-listed on F-Droid at this time.
+page provides source archives and installable APKs for published versions. The
+`v1.0` release includes the first release-signed APK. Android updates must be
+signed with the same private release key; keep that key backed up and do not
+publish it. F-Droid distribution requires a separate metadata contribution and
+review, and XMC Studio is not listed on F-Droid at this time.
 
 ## Third-party components
 
